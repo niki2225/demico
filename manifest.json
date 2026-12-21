@@ -1,0 +1,11 @@
+{
+  "name": "DEMICO",
+  "short_name": "DEMICO",
+  "description": "Aplikacja do obsługi zamówień",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#202b3c",
+  "orientation": "any"
+}
