@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DEMICO</title>
+<style>
+body{font-family:Arial;background:#f3f5f8;margin:0;color:#222}
+header{background:#202b3c;color:white;padding:22px;font-size:26px;font-weight:bold}
+main{max-width:1000px;margin:25px auto;padding:15px}
+.card{background:white;padding:20px;border-radius:12px;margin-bottom:18px}
+input,button{padding:12px;margin:5px;border:1px solid #ccc;border-radius:7px}
+button{background:#26364d;color:white;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+td,th{padding:10px;border-bottom:1px solid #ddd;text-align:left}
+</style>
+</head>
+<body>
+<header>DEMICO</header>
+<main>
+<div class="card">
+<h2>Nowe zamówienie</h2>
+<input id="company" placeholder="Nazwa firmy">
+<input id="address" placeholder="Adres firmy">
+<input id="date" type="date">
+<h3>Produkty</h3>
+<div id="products">
+<div><input placeholder="Nazwa produktu" class="product"><input placeholder="Cena" type="number" class="price"><input placeholder="Ilość" type="number" class="quantity" value="1"></div>
+</div>
+<button onclick="addProduct()">+ Dodaj produkt</button>
+<button onclick="saveOrder()">Zapisz zamówienie</button>
+</div>
+<div class="card">
+<h2>Zamówienia</h2>
+<div id="orders"></div>
+</div>
+</main>
+<script>
+let orders=JSON.parse(localStorage.getItem("demico")||"[]");
+function addProduct(){
+let d=document.createElement("div");
+d.innerHTML='<input placeholder="Nazwa produktu" class="product"><input placeholder="Cena" type="number" class="price"><input placeholder="Ilość" type="number" class="quantity" value="1">';
+document.getElementById("products").appendChild(d);
+}
+function saveOrder(){
+let products=[...document.querySelectorAll("#products>div")].map((d,i)=>({
+number:i+1,name:d.querySelector(".product").value,
+price:Number(d.querySelector(".price").value),
+quantity:Number(d.querySelector(".quantity").value)
+})).filter(p=>p.name);
+if(!document.getElementById("company").value||!products.length){alert("Wpisz firmę i przynajmniej jeden produkt");return;}
+orders.push({number:orders.length+1,company:document.getElementById("company").value,address:document.getElementById("address").value,date:document.getElementById("date").value,products});
+localStorage.setItem("demico",JSON.stringify(orders));
+document.getElementById("company").value="";
+document.getElementById("address").value="";
+document.getElementById("products").innerHTML='<div><input placeholder="Nazwa produktu" class="product"><input placeholder="Cena" type="number" class="price"><input placeholder="Ilość" type="number" class="quantity" value="1"></div>';
+showOrders();
+}
+function showOrders(){
+document.getElementById("orders").innerHTML=orders.map(o=>`<div class="card"><h3>Zamówienie #${o.number} | ${o.company}</h3><p>${o.date} | ${o.address}</p><table><tr><th>Nr</th><th>Produkt</th><th>Cena</th><th>Ilość</th><th>Wartość</th></tr>${o.products.map(p=>`<tr><td>${p.number}</td><td>${p.name}</td><td>${p.price.toFixed(2)} zł</td><td>${p.quantity}</td><td>${(p.price*p.quantity).toFixed(2)} zł</td></tr>`).join("")}</table><b>Razem: ${o.products.reduce((s,p)=>s+p.price*p.quantity,0).toFixed(2)} zł</b></div>`).join("");
+}
+showOrders();
+</script>
+</body>
+</html>
