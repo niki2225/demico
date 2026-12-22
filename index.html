@@ -71,7 +71,8 @@ body{background:white}
 <section class="card" id="newSection">
 <h2>Nowe zamówienie</h2>
 <div class="grid">
-<input id="nipLookup" placeholder="NIP firmy" inputmode="numeric" maxlength="13" oninput="findCustomer()">
+<input <input id="nipLookup" placeholder="Wpisz nazwę firmy lub NIP" oninput="findCustomer()">
+<input type="hidden" id="matchedNip"> placeholder="NIP firmy" inputmode="numeric" maxlength="13" oninput="findCustomer()">
 <input id="company" placeholder="Nazwa firmy">
 <input id="address" placeholder="Adres firmy">
 <input id="date" type="date">
