@@ -13,6 +13,8 @@
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;background:#f2f4f7;color:#202b3c}
 header{background:#202b3c;color:white;padding:22px 5%;font-size:27px;font-weight:bold}
+nav{background:#fff;padding:10px 5%;display:flex;gap:8px;flex-wrap:wrap;border-bottom:1px solid #e0e4e9}
+nav button{margin:0}
 main{max-width:1100px;margin:25px auto;padding:15px}
 .card{background:white;border-radius:12px;padding:22px;margin-bottom:20px;box-shadow:0 2px 10px #0000000c}
 h2{margin-top:0}
@@ -26,9 +28,9 @@ button:hover{background:#385779}
 table{width:100%;border-collapse:collapse;margin-top:12px}
 th,td{padding:11px;border-bottom:1px solid #e4e7eb;text-align:left}
 .total{font-size:20px;font-weight:bold;margin-top:18px}
-.order{border:1px solid #e0e4e9;padding:15px;border-radius:9px;margin:12px 0}
-.customer{border:1px solid #e0e4e9;padding:12px;border-radius:8px;margin:10px 0}
+.order,.customer{border:1px solid #e0e4e9;padding:15px;border-radius:9px;margin:12px 0}
 .muted{color:#697586;font-size:14px}
+.active{background:#385779}
 @media(max-width:600px){
 .grid{grid-template-columns:1fr}
 .product{grid-template-columns:1fr}
@@ -41,18 +43,23 @@ th,td{padding:7px}
 <body>
 <header>DEMICO</header>
 
+<nav>
+<button id="tabNew" class="active" onclick="showTab('new')">Nowe zamówienie</button>
+<button id="tabCustomers" onclick="showTab('customers')">Klienci</button>
+<button id="tabOrders" onclick="showTab('orders')">Zamówienia</button>
+</nav>
+
 <main>
 
-<section class="card">
+<section class="card" id="newSection">
 <h2>Nowe zamówienie</h2>
 
 <div class="grid">
-<input id="customerLookup" placeholder="Wpisz skrót klienta, np. XYZ" oninput="findCustomer()">
-<input id="company" placeholder="Pełna nazwa firmy">
+<input id="nipLookup" placeholder="NIP klienta" oninput="findCustomer()">
+<input id="company" placeholder="Nazwa firmy">
 <input id="address" placeholder="Adres firmy">
 <input id="date" type="date">
 </div>
-
 <p class="muted" id="customerMessage"></p>
 
 <h3>Produkty</h3>
@@ -63,24 +70,28 @@ th,td{padding:7px}
 <button class="secondary" onclick="clearForm()">Wyczyść formularz</button>
 </section>
 
-<section class="card">
-<h2>Baza klientów</h2>
+<section class="card" id="customersSection" hidden>
+<h2>Klienci</h2>
+<p class="muted">Tutaj możesz zarządzać bazą klientów</p>
 
-<p class="muted">Dodaj skrót klienta, pełną nazwę firmy i adres</p>
+<button onclick="openCustomerForm()">+ Dodaj klienta</button>
 
-<div class="grid">
-<input id="newShortcut" placeholder="Skrót, np. XYZ">
+<div id="customerForm" hidden>
+<h3>Nowy klient</h3>
+<input id="newNip" placeholder="NIP">
 <input id="newCompany" placeholder="Pełna nazwa firmy">
 <input id="newAddress" placeholder="Adres firmy">
+
+<button onclick="saveCustomer()">Zapisz klienta</button>
+<button class="secondary" onclick="closeCustomerForm()">Anuluj</button>
 </div>
 
-<button onclick="addCustomer()">+ Dodaj klienta</button>
-
 <h3>Zapisani klienci</h3>
-<div id="customers"></div>
+<input id="customerSearch" placeholder="Szukaj klienta..." oninput="showCustomers()">
+<div id="customersList"></div>
 </section>
 
-<section class="card">
+<section class="card" id="ordersSection" hidden>
 <h2>Zamówienia</h2>
 <input id="search" placeholder="Szukaj zamówienia lub firmy..." oninput="showOrders()">
 <div id="orders"></div>
@@ -102,6 +113,24 @@ let nextNumber=Number(localStorage.getItem("demico_next")||1);
 
 document.getElementById("date").value=new Date().toISOString().slice(0,10);
 
+function showTab(tab){
+document.getElementById("newSection").hidden=tab!=="new";
+document.getElementById("customersSection").hidden=tab!=="customers";
+document.getElementById("ordersSection").hidden=tab!=="orders";
+document.getElementById("details").hidden=true;
+
+document.getElementById("tabNew").classList.toggle("active",tab==="new");
+document.getElementById("tabCustomers").classList.toggle("active",tab==="customers");
+document.getElementById("tabOrders").classList.toggle("active",tab==="orders");
+
+if(tab==="customers")showCustomers();
+if(tab==="orders")showOrders();
+}
+
+function normalizeNip(value){
+return String(value).replace(/\D/g,"");
+}
+
 function addProduct(){
 const div=document.createElement("div");
 div.className="product";
@@ -114,7 +143,7 @@ document.getElementById("products").appendChild(div);
 }
 
 function clearForm(){
-document.getElementById("customerLookup").value="";
+document.getElementById("nipLookup").value="";
 document.getElementById("company").value="";
 document.getElementById("address").value="";
 document.getElementById("date").value=new Date().toISOString().slice(0,10);
@@ -123,37 +152,50 @@ document.getElementById("products").innerHTML="";
 addProduct();
 }
 
-function addCustomer(){
-const shortcut=document.getElementById("newShortcut").value.trim();
+function openCustomerForm(){
+document.getElementById("customerForm").hidden=false;
+document.getElementById("newNip").value="";
+document.getElementById("newCompany").value="";
+document.getElementById("newAddress").value="";
+}
+
+function closeCustomerForm(){
+document.getElementById("customerForm").hidden=true;
+}
+
+function saveCustomer(){
+const nip=normalizeNip(document.getElementById("newNip").value);
 const company=document.getElementById("newCompany").value.trim();
 const address=document.getElementById("newAddress").value.trim();
 
-if(!shortcut||!company||!address){
-alert("Uzupełnij wszystkie dane klienta");
+if(nip.length!==10){
+alert("NIP musi zawierać 10 cyfr");
 return;
 }
 
-if(customers.some(c=>c.shortcut.toLowerCase()===shortcut.toLowerCase())){
-alert("Taki skrót klienta już istnieje");
+if(!company||!address){
+alert("Uzupełnij nazwę firmy i adres");
 return;
 }
 
-customers.push({shortcut,company,address});
+if(customers.some(c=>normalizeNip(c.nip||c.shortcut||"")===nip)){
+alert("Klient z takim NIP już istnieje");
+return;
+}
+
+customers.push({nip,company,address});
 localStorage.setItem("demico_customers",JSON.stringify(customers));
 
-document.getElementById("newShortcut").value="";
-document.getElementById("newCompany").value="";
-document.getElementById("newAddress").value="";
-
+closeCustomerForm();
 showCustomers();
-alert("Klient został dodany!");
+alert("Klient został zapisany!");
 }
 
 function findCustomer(){
-const value=document.getElementById("customerLookup").value.trim().toLowerCase();
-const customer=customers.find(c=>c.shortcut.toLowerCase()===value);
+const nip=normalizeNip(document.getElementById("nipLookup").value);
+const customer=customers.find(c=>normalizeNip(c.nip||c.shortcut||"")===nip);
 
-if(customer){
+if(customer&&nip.length===10){
 document.getElementById("company").value=customer.company;
 document.getElementById("address").value=customer.address;
 document.getElementById("customerMessage").textContent="Dane klienta uzupełnione automatycznie";
@@ -163,26 +205,33 @@ document.getElementById("customerMessage").textContent="";
 }
 
 function showCustomers(){
-const target=document.getElementById("customers");
+const target=document.getElementById("customersList");
+const query=(document.getElementById("customerSearch").value||"").toLowerCase();
 
-if(!customers.length){
+const filtered=customers.filter(c=>
+(c.nip||c.shortcut||"").toLowerCase().includes(query)||
+(c.company||"").toLowerCase().includes(query)||
+(c.address||"").toLowerCase().includes(query)
+);
+
+if(!filtered.length){
 target.innerHTML="<p class='muted'>Brak zapisanych klientów</p>";
 return;
 }
 
-target.innerHTML=customers.map((c,i)=>`
+target.innerHTML=filtered.map(c=>`
 <div class="customer">
-<strong>${escapeHTML(c.shortcut)}</strong>
-<p>${escapeHTML(c.company)}</p>
+<strong>${escapeHTML(c.company)}</strong>
+<p>NIP: ${escapeHTML(c.nip||c.shortcut||"")}</p>
 <p class="muted">${escapeHTML(c.address)}</p>
-<button class="danger" onclick="deleteCustomer(${i})">Usuń klienta</button>
+<button class="danger" onclick="deleteCustomer('${escapeHTML(c.nip||c.shortcut||"")}')">Usuń klienta</button>
 </div>
 `).join("");
 }
 
-function deleteCustomer(index){
+function deleteCustomer(nip){
 if(!confirm("Czy na pewno usunąć klienta?"))return;
-customers.splice(index,1);
+customers=customers.filter(c=>(c.nip||c.shortcut||"")!==nip);
 localStorage.setItem("demico_customers",JSON.stringify(customers));
 showCustomers();
 }
@@ -202,10 +251,7 @@ quantity:Number(div.querySelector(".pqty").value)
 if(!company){alert("Wpisz nazwę firmy");return}
 if(!products.length){alert("Dodaj przynajmniej jeden produkt");return}
 
-if(products.some(p=>
-p.price<0||p.quantity<=0||
-!Number.isFinite(p.price)||!Number.isFinite(p.quantity)
-)){
+if(products.some(p=>p.price<0||p.quantity<=0||!Number.isFinite(p.price)||!Number.isFinite(p.quantity))){
 alert("Sprawdź ceny i ilości produktów");
 return;
 }
@@ -231,9 +277,7 @@ function showOrders(){
 const query=document.getElementById("search").value.toLowerCase();
 const target=document.getElementById("orders");
 
-const filtered=orders.filter(o=>
-(o.company+" "+o.number).toLowerCase().includes(query)
-);
+const filtered=orders.filter(o=>(o.company+" "+o.number).toLowerCase().includes(query));
 
 if(!filtered.length){
 target.innerHTML="<p class='muted'>Brak zamówień</p>";
