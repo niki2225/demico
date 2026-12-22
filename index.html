@@ -32,6 +32,12 @@ th,td{padding:11px;border-bottom:1px solid #e4e7eb;text-align:left}
 #loginSection{max-width:450px;margin:50px auto}
 #appContent[hidden],#loginSection[hidden]{display:none}
 .status{padding:10px;border-radius:7px;background:#e8edf3;margin:10px 0;font-size:14px}
+.lookup-wrap{position:relative}
+.suggestions{position:absolute;top:100%;left:0;right:0;background:white;border:1px solid #d5d9df;border-radius:7px;z-index:10;max-height:240px;overflow-y:auto;box-shadow:0 4px 12px #00000018}
+.suggestion{padding:12px;cursor:pointer;border-bottom:1px solid #eee}
+.suggestion:hover{background:#edf2f8}
+.suggestion strong{display:block}
+.suggestion small{color:#697586}
 @media(max-width:600px){
 .grid,.product{grid-template-columns:1fr}
 table{font-size:12px}
@@ -70,13 +76,20 @@ body{background:white}
 
 <section class="card" id="newSection">
 <h2>Nowe zamówienie</h2>
+
+<div class="lookup-wrap">
+<input id="nipLookup" placeholder="Wpisz nazwę firmy lub NIP" oninput="findCustomer()" autocomplete="off">
+<div id="customerSuggestions" class="suggestions" hidden></div>
+</div>
+
+<input type="hidden" id="matchedNip">
+
 <div class="grid">
-<input <input id="nipLookup" placeholder="Wpisz nazwę firmy lub NIP" oninput="findCustomer()">
-<input type="hidden" id="matchedNip"> placeholder="NIP firmy" inputmode="numeric" maxlength="13" oninput="findCustomer()">
 <input id="company" placeholder="Nazwa firmy">
 <input id="address" placeholder="Adres firmy">
 <input id="date" type="date">
 </div>
+
 <p class="muted" id="customerMessage"></p>
 
 <h3>Produkty</h3>
@@ -122,9 +135,8 @@ body{background:white}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
-// UZUPEŁNIJ TE DWA POLA
 const SUPABASE_URL = "https://mcdacwnukgweaakvduyd.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1jZGFjd251a2d3ZWFha3ZkdXlkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjA0NTksImV4cCI6MjExMjkzNjQ1OX0.ihr8xOx0ehyPCkSKb-ZTcxaMbuqW8fyJ3MyEmayIA8k";
+const SUPABASE_ANON_KEY = "WKLEJ_TUTAJ_SWÓJ_OBECNY_KLUCZ_ANON_PUBLIC";
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -148,7 +160,7 @@ function money(value){
 }
 
 function escapeHTML(value){
-  return String(value).replace(/[&<>"']/g,c=>({
+  return String(value ?? "").replace(/[&<>"']/g,c=>({
     "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
   })[c]);
 }
@@ -165,10 +177,7 @@ async function login(){
 
   message.textContent = "Logowanie...";
 
-  const {data,error} = await db.auth.signInWithPassword({
-    email,
-    password
-  });
+  const {data,error} = await db.auth.signInWithPassword({email,password});
 
   if(error){
     message.textContent = "Błąd logowania: " + error.message;
@@ -205,8 +214,7 @@ async function startApp(){
 
 async function syncData(){
   try{
-    const customerResult = await db
-      .from("customers")
+    const customerResult = await db.from("customers")
       .select("*")
       .order("created_at",{ascending:true});
 
@@ -219,8 +227,7 @@ async function syncData(){
       address:c.company_address
     }));
 
-    const orderResult = await db
-      .from("orders")
+    const orderResult = await db.from("orders")
       .select("*")
       .order("created_at",{ascending:true});
 
@@ -231,8 +238,7 @@ async function syncData(){
     let items = [];
 
     if(ids.length){
-      const itemResult = await db
-        .from("order_items")
+      const itemResult = await db.from("order_items")
         .select("*")
         .in("order_id",ids);
 
@@ -261,8 +267,7 @@ async function syncData(){
       };
     });
 
-    const numbers = orders
-      .map(o=>Number(o.number))
+    const numbers = orders.map(o=>Number(o.number))
       .filter(n=>Number.isFinite(n));
 
     nextNumber = numbers.length ? Math.max(...numbers)+1 : 1;
@@ -306,24 +311,79 @@ function addProduct(){
 
   container.appendChild(div);
 }
-  const div = document.createElement("div");
-  div.className = "product";
-  div.innerHTML = `
-    <input class="pname" placeholder="Nazwa produktu">
-    <input class="pprice" type="number" min="0" step="0.01" placeholder="Cena zł">
-    <input class="pqty" type="number" min="1" step="1" placeholder="Ilość">
-  `;
-  document.getElementById("products").appendChild(div);
-}
 
 function clearForm(){
   document.getElementById("nipLookup").value = "";
+  document.getElementById("matchedNip").value = "";
   document.getElementById("company").value = "";
   document.getElementById("address").value = "";
   document.getElementById("date").value = new Date().toISOString().slice(0,10);
   document.getElementById("customerMessage").textContent = "";
+  document.getElementById("customerSuggestions").hidden = true;
   document.getElementById("products").innerHTML = "";
   addProduct();
+}
+
+function findCustomer(){
+  const input = document.getElementById("nipLookup").value.trim();
+  const query = input.toLowerCase();
+  const nipQuery = normalizeNip(input);
+  const suggestions = document.getElementById("customerSuggestions");
+  const message = document.getElementById("customerMessage");
+
+  document.getElementById("matchedNip").value = "";
+
+  if(query.length < 2){
+    suggestions.hidden = true;
+    suggestions.innerHTML = "";
+    message.textContent = "";
+    return;
+  }
+
+  const matches = customers.filter(c=>{
+    const company = String(c.company || "").toLowerCase();
+    const address = String(c.address || "").toLowerCase();
+    const nip = normalizeNip(c.nip);
+
+    return company.includes(query) ||
+      address.includes(query) ||
+      (nipQuery.length >= 2 && nip.includes(nipQuery));
+  });
+
+  if(matches.length === 0){
+    suggestions.innerHTML = "";
+    suggestions.hidden = true;
+    message.textContent = "Nie znaleziono takiego klienta w DEMICO.";
+    return;
+  }
+
+  if(matches.length === 1){
+    selectCustomer(matches[0].id);
+    return;
+  }
+
+  suggestions.innerHTML = matches.map(c=>`
+    <div class="suggestion" onclick="selectCustomer('${escapeHTML(c.id)}')">
+      <strong>${escapeHTML(c.company)}</strong>
+      <small>NIP: ${escapeHTML(c.nip)} | ${escapeHTML(c.address)}</small>
+    </div>
+  `).join("");
+
+  suggestions.hidden = false;
+  message.textContent = "Znaleziono " + matches.length + " pasujących firm. Wybierz właściwą.";
+}
+
+function selectCustomer(id){
+  const customer = customers.find(c=>String(c.id)===String(id));
+  if(!customer) return;
+
+  document.getElementById("company").value = customer.company || "";
+  document.getElementById("address").value = customer.address || "";
+  document.getElementById("matchedNip").value = customer.nip || "";
+  document.getElementById("nipLookup").value = customer.company || "";
+  document.getElementById("customerSuggestions").hidden = true;
+  document.getElementById("customerMessage").textContent =
+    "Dane klienta uzupełnione automatycznie.";
 }
 
 function openCustomerForm(){
@@ -374,22 +434,10 @@ async function saveCustomer(){
   alert("Klient został zapisany!");
 }
 
-function findCustomer(){
-  const nip = normalizeNip(document.getElementById("nipLookup").value);
-  const customer = customers.find(c=>normalizeNip(c.nip)===nip);
-
-  if(customer && nip.length===10){
-    document.getElementById("company").value = customer.company || "";
-    document.getElementById("address").value = customer.address || "";
-    document.getElementById("customerMessage").textContent = "Dane klienta uzupełnione automatycznie";
-  }else{
-    document.getElementById("customerMessage").textContent = "";
-  }
-}
-
 function showCustomers(){
   const target = document.getElementById("customersList");
-  const query = (document.getElementById("customerSearch").value || "").toLowerCase();
+  const searchInput = document.getElementById("customerSearch");
+  const query = (searchInput?.value || "").toLowerCase();
 
   const filtered = customers.filter(c=>
     String(c.nip || "").toLowerCase().includes(query) ||
@@ -407,7 +455,7 @@ function showCustomers(){
       <strong>${escapeHTML(c.company)}</strong>
       <p>NIP: ${escapeHTML(c.nip)}</p>
       <p class="muted">${escapeHTML(c.address)}</p>
-      <button class="danger" onclick="deleteCustomer('${c.id}')">Usuń klienta</button>
+      <button class="danger" onclick="deleteCustomer('${escapeHTML(c.id)}')">Usuń klienta</button>
     </div>
   `).join("");
 }
@@ -415,10 +463,7 @@ function showCustomers(){
 async function deleteCustomer(id){
   if(!confirm("Czy na pewno usunąć klienta?")) return;
 
-  const {error} = await db
-    .from("customers")
-    .delete()
-    .eq("id",id);
+  const {error} = await db.from("customers").delete().eq("id",id);
 
   if(error){
     alert("Nie udało się usunąć klienta: " + error.message);
@@ -429,7 +474,7 @@ async function deleteCustomer(id){
 }
 
 async function saveOrder(){
-  const nip = normalizeNip(document.getElementById("nipLookup").value);
+  const nip = document.getElementById("matchedNip").value;
   const company = document.getElementById("company").value.trim();
   const address = document.getElementById("address").value.trim();
   const date = document.getElementById("date").value;
@@ -465,8 +510,7 @@ async function saveOrder(){
 
   const orderNumber = String(nextNumber);
 
-  const {data:order,error:orderError} = await db
-    .from("orders")
+  const {data:order,error:orderError} = await db.from("orders")
     .insert({
       user_id:currentUser.id,
       order_number:orderNumber,
@@ -492,9 +536,7 @@ async function saveOrder(){
     price:p.price
   }));
 
-  const {error:itemError} = await db
-    .from("order_items")
-    .insert(itemRows);
+  const {error:itemError} = await db.from("order_items").insert(itemRows);
 
   if(itemError){
     await db.from("orders").delete().eq("id",order.id);
@@ -534,7 +576,7 @@ function showOrders(){
         <p>${o.products.length} produktów</p>
         <strong>${money(total)}</strong><br>
         <button onclick="showDetails('${escapeHTML(o.number)}')">Zobacz szczegóły</button>
-        <button class="danger" onclick="deleteOrder('${o.id}')">Usuń</button>
+        <button class="danger" onclick="deleteOrder('${escapeHTML(o.id)}')">Usuń</button>
       </div>
     `;
   }).join("");
@@ -578,20 +620,15 @@ function closeDetails(){
 async function deleteOrder(id){
   if(!confirm("Czy na pewno usunąć to zamówienie?")) return;
 
-  const {error:itemError} = await db
-    .from("order_items")
-    .delete()
-    .eq("order_id",id);
+  const {error:itemError} = await db.from("order_items")
+    .delete().eq("order_id",id);
 
   if(itemError){
     alert("Nie udało się usunąć produktów: " + itemError.message);
     return;
   }
 
-  const {error} = await db
-    .from("orders")
-    .delete()
-    .eq("id",id);
+  const {error} = await db.from("orders").delete().eq("id",id);
 
   if(error){
     alert("Nie udało się usunąć zamówienia: " + error.message);
@@ -602,7 +639,6 @@ async function deleteOrder(id){
   await syncData();
 }
 
-// Sprawdzenie, czy użytkownik jest już zalogowany
 async function checkSession(){
   const {data,error} = await db.auth.getSession();
 
