@@ -301,6 +301,35 @@ function showTab(tab){
 
 function addProduct(){
   const container = document.getElementById("products");
+
+  const div = document.createElement("div");
+  div.className = "product";
+
+  const name = document.createElement("input");
+  name.className = "pname";
+  name.placeholder = "Nazwa produktu";
+
+  const price = document.createElement("input");
+  price.className = "pprice";
+  price.type = "number";
+  price.min = "0";
+  price.step = "0.01";
+  price.placeholder = "Cena zł";
+
+  const quantity = document.createElement("input");
+  quantity.className = "pqty";
+  quantity.type = "number";
+  quantity.min = "1";
+  quantity.step = "1";
+  quantity.placeholder = "Ilość";
+
+  div.appendChild(name);
+  div.appendChild(price);
+  div.appendChild(quantity);
+
+  container.appendChild(div);
+}{
+  const container = document.getElementById("products");
   const div = document.createElement("div");
 
   div.className = "product";
