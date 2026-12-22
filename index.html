@@ -1,4 +1,4 @@
-```html
+
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -8,6 +8,7 @@
 <meta name="description" content="DEMICO - obsługa zamówień">
 <link rel="manifest" href="./manifest.json">
 <title>DEMICO</title>
+
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial,sans-serif;background:#f2f4f7;color:#202b3c}
@@ -28,23 +29,45 @@ th,td{padding:11px;border-bottom:1px solid #e4e7eb;text-align:left}
 .total{font-size:20px;font-weight:bold;margin-top:18px}
 .muted{color:#697586;font-size:14px}
 .active{background:#385779}
+#loginSection{max-width:450px;margin:50px auto}
+#appContent[hidden],#loginSection[hidden]{display:none}
+.status{padding:10px;border-radius:7px;background:#e8edf3;margin:10px 0;font-size:14px}
 @media(max-width:600px){
 .grid,.product{grid-template-columns:1fr}
 table{font-size:12px}
 th,td{padding:7px}
 }
+@media print{
+header,nav,button,#loginSection{display:none!important}
+body{background:white}
+.card{box-shadow:none}
+}
 </style>
 </head>
+
 <body>
 <header>DEMICO</header>
 
+<section class="card" id="loginSection">
+<h2>Logowanie DEMICO</h2>
+<p class="muted">Zaloguj się, aby zobaczyć wspólne zamówienia i klientów.</p>
+<input id="loginEmail" type="email" placeholder="Adres e-mail">
+<input id="loginPassword" type="password" placeholder="Hasło">
+<button onclick="login()">Zaloguj się</button>
+<p id="loginMessage" class="muted"></p>
+</section>
+
+<div id="appContent" hidden>
 <nav>
 <button id="tabNew" class="active" onclick="showTab('new')">Nowe zamówienie</button>
 <button id="tabCustomers" onclick="showTab('customers')">Klienci</button>
 <button id="tabOrders" onclick="showTab('orders')">Zamówienia</button>
+<button class="secondary" onclick="logout()">Wyloguj</button>
 </nav>
 
 <main>
+<div class="status" id="syncStatus">Łączenie z bazą...</div>
+
 <section class="card" id="newSection">
 <h2>Nowe zamówienie</h2>
 <div class="grid">
@@ -93,251 +116,510 @@ th,td{padding:7px}
 <button class="secondary" onclick="closeDetails()">Zamknij</button>
 </section>
 </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
-let orders=JSON.parse(localStorage.getItem("demico_orders")||"[]");
-let customers=JSON.parse(localStorage.getItem("demico_customers")||"[]");
-let nextNumber=Number(localStorage.getItem("demico_next")||1);
+// UZUPEŁNIJ TE DWA POLA
+const SUPABASE_URL = "https://mcdacwnukgweaakvduyd.supabase.co";
+const SUPABASE_ANON_KEY = "WKLEJ_TUTAJ_KLUCZ_ANON_PUBLIC";
 
-document.getElementById("date").value=new Date().toISOString().slice(0,10);
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let orders = [];
+let customers = [];
+let currentUser = null;
+let nextNumber = 1;
+
+document.getElementById("date").value = new Date().toISOString().slice(0,10);
+
+function setStatus(message){
+  document.getElementById("syncStatus").textContent = message;
+}
 
 function normalizeNip(value){
-return String(value||"").replace(/\D/g,"");
-}
-
-function showTab(tab){
-document.getElementById("newSection").hidden=tab!=="new";
-document.getElementById("customersSection").hidden=tab!=="customers";
-document.getElementById("ordersSection").hidden=tab!=="orders";
-document.getElementById("details").hidden=true;
-
-document.getElementById("tabNew").classList.toggle("active",tab==="new");
-document.getElementById("tabCustomers").classList.toggle("active",tab==="customers");
-document.getElementById("tabOrders").classList.toggle("active",tab==="orders");
-
-if(tab==="customers")showCustomers();
-if(tab==="orders")showOrders();
-}
-
-function addProduct(){
-const div=document.createElement("div");
-div.className="product";
-div.innerHTML=`
-<input class="pname" placeholder="Nazwa produktu">
-<input class="pprice" type="number" min="0" step="0.01" placeholder="Cena zł">
-<input class="pqty" type="number" min="1" step="1" placeholder="Ilość">
-`;
-document.getElementById("products").appendChild(div);
-}
-
-function clearForm(){
-document.getElementById("nipLookup").value="";
-document.getElementById("company").value="";
-document.getElementById("address").value="";
-document.getElementById("date").value=new Date().toISOString().slice(0,10);
-document.getElementById("customerMessage").textContent="";
-document.getElementById("products").innerHTML="";
-addProduct();
-}
-
-function openCustomerForm(){
-document.getElementById("customerForm").hidden=false;
-document.getElementById("newNip").value="";
-document.getElementById("newCompany").value="";
-document.getElementById("newAddress").value="";
-}
-
-function closeCustomerForm(){
-document.getElementById("customerForm").hidden=true;
-}
-
-function saveCustomer(){
-const nip=normalizeNip(document.getElementById("newNip").value);
-const company=document.getElementById("newCompany").value.trim();
-const address=document.getElementById("newAddress").value.trim();
-
-if(nip.length!==10){
-alert("NIP musi zawierać 10 cyfr");
-return;
-}
-if(!company||!address){
-alert("Uzupełnij nazwę firmy i adres");
-return;
-}
-if(customers.some(c=>normalizeNip(c.nip||c.shortcut)===nip)){
-alert("Klient z takim NIP już istnieje");
-return;
-}
-
-customers.push({nip,company,address});
-localStorage.setItem("demico_customers",JSON.stringify(customers));
-closeCustomerForm();
-showCustomers();
-alert("Klient został zapisany!");
-}
-
-function findCustomer(){
-const nip=normalizeNip(document.getElementById("nipLookup").value);
-const customer=customers.find(c=>normalizeNip(c.nip||c.shortcut)===nip);
-
-if(customer&&nip.length===10){
-document.getElementById("company").value=customer.company||"";
-document.getElementById("address").value=customer.address||"";
-document.getElementById("customerMessage").textContent="Dane klienta uzupełnione automatycznie";
-}else{
-document.getElementById("customerMessage").textContent="";
-}
-}
-
-function showCustomers(){
-const target=document.getElementById("customersList");
-const query=(document.getElementById("customerSearch").value||"").toLowerCase();
-
-const filtered=customers.map((c,index)=>({...c,index})).filter(c=>
-String(c.nip||c.shortcut||"").toLowerCase().includes(query)||
-String(c.company||"").toLowerCase().includes(query)||
-String(c.address||"").toLowerCase().includes(query)
-);
-
-if(!filtered.length){
-target.innerHTML="<p class='muted'>Brak zapisanych klientów</p>";
-return;
-}
-
-target.innerHTML=filtered.map(c=>`
-<div class="customer">
-<strong>${escapeHTML(c.company||"")}</strong>
-<p>NIP: ${escapeHTML(c.nip||c.shortcut||"")}</p>
-<p class="muted">${escapeHTML(c.address||"")}</p>
-<button class="danger" onclick="deleteCustomer(${c.index})">Usuń klienta</button>
-</div>
-`).join("");
-}
-
-function deleteCustomer(index){
-if(!confirm("Czy na pewno usunąć klienta?"))return;
-customers.splice(index,1);
-localStorage.setItem("demico_customers",JSON.stringify(customers));
-showCustomers();
-}
-
-function saveOrder(){
-const nip=normalizeNip(document.getElementById("nipLookup").value);
-const company=document.getElementById("company").value.trim();
-const address=document.getElementById("address").value.trim();
-const date=document.getElementById("date").value;
-
-const products=[...document.querySelectorAll(".product")].map((div,i)=>({
-number:i+1,
-name:div.querySelector(".pname").value.trim(),
-price:Number(div.querySelector(".pprice").value),
-quantity:Number(div.querySelector(".pqty").value)
-})).filter(p=>p.name);
-
-if(!company){alert("Wpisz nazwę firmy");return}
-if(!products.length){alert("Dodaj przynajmniej jeden produkt");return}
-if(products.some(p=>p.price<0||p.quantity<=0||!Number.isFinite(p.price)||!Number.isFinite(p.quantity))){
-alert("Sprawdź ceny i ilości produktów");
-return;
-}
-
-orders.push({number:nextNumber++,nip,company,address,date,products});
-localStorage.setItem("demico_orders",JSON.stringify(orders));
-localStorage.setItem("demico_next",nextNumber);
-
-clearForm();
-showOrders();
-alert("Zamówienie zapisane!");
+  return String(value || "").replace(/\D/g,"");
 }
 
 function money(value){
-return Number(value).toFixed(2)+" zł";
-}
-
-function showOrders(){
-const query=document.getElementById("search").value.toLowerCase();
-const target=document.getElementById("orders");
-const filtered=orders.filter(o=>
-(o.company+" "+o.number+" "+(o.nip||"")).toLowerCase().includes(query)
-);
-
-if(!filtered.length){
-target.innerHTML="<p class='muted'>Brak zamówień</p>";
-return;
-}
-
-target.innerHTML=filtered.map(o=>{
-const total=o.products.reduce((s,p)=>s+p.price*p.quantity,0);
-return `
-<div class="order">
-<h3>Zamówienie #${o.number}</h3>
-<strong>${escapeHTML(o.company)}</strong>
-<p>NIP: ${escapeHTML(o.nip||"")}</p>
-<p class="muted">${escapeHTML(o.date||"")} | ${escapeHTML(o.address||"")}</p>
-<p>${o.products.length} produktów</p>
-<strong>${money(total)}</strong><br>
-<button onclick="showDetails(${o.number})">Zobacz szczegóły</button>
-<button class="danger" onclick="deleteOrder(${o.number})">Usuń</button>
-</div>`;
-}).join("");
-}
-
-function showDetails(number){
-const o=orders.find(x=>x.number===number);
-if(!o)return;
-
-const total=o.products.reduce((s,p)=>s+p.price*p.quantity,0);
-document.getElementById("detailContent").innerHTML=`
-<h3>Zamówienie #${o.number}</h3>
-<p>Firma: ${escapeHTML(o.company)}</p>
-<p>NIP: ${escapeHTML(o.nip||"")}</p>
-<p>Adres: ${escapeHTML(o.address||"")}</p>
-<p>Data: ${escapeHTML(o.date||"")}</p>
-<table>
-<tr><th>Nr</th><th>Produkt</th><th>Cena</th><th>Ilość</th><th>Wartość</th></tr>
-${o.products.map(p=>`
-<tr>
-<td>${p.number}</td>
-<td>${escapeHTML(p.name)}</td>
-<td>${money(p.price)}</td>
-<td>${p.quantity}</td>
-<td>${money(p.price*p.quantity)}</td>
-</tr>`).join("")}
-</table>
-<div class="total">Razem: ${money(total)}</div>
-`;
-document.getElementById("details").hidden=false;
-document.getElementById("details").scrollIntoView({behavior:"smooth"});
-}
-
-function closeDetails(){
-document.getElementById("details").hidden=true;
-}
-
-function deleteOrder(number){
-if(!confirm("Czy na pewno usunąć to zamówienie?"))return;
-orders=orders.filter(o=>o.number!==number);
-localStorage.setItem("demico_orders",JSON.stringify(orders));
-showOrders();
-closeDetails();
+  return Number(value).toFixed(2) + " zł";
 }
 
 function escapeHTML(value){
-return String(value).replace(/[&<>"']/g,c=>({
-"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-})[c]);
+  return String(value).replace(/[&<>"']/g,c=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
 }
 
+async function login(){
+  const email = document.getElementById("loginEmail").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  const message = document.getElementById("loginMessage");
+
+  if(!email || !password){
+    message.textContent = "Wpisz e-mail i hasło.";
+    return;
+  }
+
+  message.textContent = "Logowanie...";
+
+  const {data,error} = await db.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if(error){
+    message.textContent = "Błąd logowania: " + error.message;
+    return;
+  }
+
+  currentUser = data.user;
+  await startApp();
+}
+
+async function logout(){
+  await db.auth.signOut();
+  currentUser = null;
+  orders = [];
+  customers = [];
+  document.getElementById("appContent").hidden = true;
+  document.getElementById("loginSection").hidden = false;
+  document.getElementById("loginPassword").value = "";
+  document.getElementById("loginMessage").textContent = "Wylogowano.";
+}
+
+async function startApp(){
+  document.getElementById("loginSection").hidden = true;
+  document.getElementById("appContent").hidden = false;
+
+  setStatus("Pobieranie danych z bazy...");
+  const success = await syncData();
+
+  if(success){
+    showTab("new");
+    setStatus("Połączono z bazą. Dane są synchronizowane.");
+  }
+}
+
+async function syncData(){
+  try{
+    const customerResult = await db
+      .from("customers")
+      .select("*")
+      .order("created_at",{ascending:true});
+
+    if(customerResult.error) throw customerResult.error;
+
+    customers = customerResult.data.map(c=>({
+      id:c.id,
+      nip:c.nip,
+      company:c.company_name,
+      address:c.company_address
+    }));
+
+    const orderResult = await db
+      .from("orders")
+      .select("*")
+      .order("created_at",{ascending:true});
+
+    if(orderResult.error) throw orderResult.error;
+
+    const rawOrders = orderResult.data;
+    const ids = rawOrders.map(o=>o.id);
+    let items = [];
+
+    if(ids.length){
+      const itemResult = await db
+        .from("order_items")
+        .select("*")
+        .in("order_id",ids);
+
+      if(itemResult.error) throw itemResult.error;
+      items = itemResult.data;
+    }
+
+    orders = rawOrders.map(o=>{
+      const orderItems = items
+        .filter(p=>String(p.order_id)===String(o.id))
+        .map(p=>({
+          number:p.product_number,
+          name:p.product_name,
+          price:Number(p.price),
+          quantity:Number(p.quantity)
+        }));
+
+      return {
+        id:o.id,
+        number:o.order_number,
+        nip:o.nip || "",
+        company:o.company_name,
+        address:o.company_address,
+        date:o.order_date,
+        products:orderItems
+      };
+    });
+
+    const numbers = orders
+      .map(o=>Number(o.number))
+      .filter(n=>Number.isFinite(n));
+
+    nextNumber = numbers.length ? Math.max(...numbers)+1 : 1;
+
+    showCustomers();
+    showOrders();
+    return true;
+
+  }catch(error){
+    console.error(error);
+    setStatus("Błąd pobierania danych: " + error.message);
+    alert("Nie udało się pobrać danych z bazy: " + error.message);
+    return false;
+  }
+}
+
+function showTab(tab){
+  document.getElementById("newSection").hidden = tab !== "new";
+  document.getElementById("customersSection").hidden = tab !== "customers";
+  document.getElementById("ordersSection").hidden = tab !== "orders";
+  document.getElementById("details").hidden = true;
+
+  document.getElementById("tabNew").classList.toggle("active",tab==="new");
+  document.getElementById("tabCustomers").classList.toggle("active",tab==="customers");
+  document.getElementById("tabOrders").classList.toggle("active",tab==="orders");
+
+  if(tab==="customers") showCustomers();
+  if(tab==="orders") showOrders();
+}
+
+function addProduct(){
+  const div = document.createElement("div");
+  div.className = "product";
+  div.innerHTML = `
+    <input class="pname" placeholder="Nazwa produktu">
+    <input class="pprice" type="number" min="0" step="0.01" placeholder="Cena zł">
+    <input class="pqty" type="number" min="1" step="1" placeholder="Ilość">
+  `;
+  document.getElementById("products").appendChild(div);
+}
+
+function clearForm(){
+  document.getElementById("nipLookup").value = "";
+  document.getElementById("company").value = "";
+  document.getElementById("address").value = "";
+  document.getElementById("date").value = new Date().toISOString().slice(0,10);
+  document.getElementById("customerMessage").textContent = "";
+  document.getElementById("products").innerHTML = "";
+  addProduct();
+}
+
+function openCustomerForm(){
+  document.getElementById("customerForm").hidden = false;
+  document.getElementById("newNip").value = "";
+  document.getElementById("newCompany").value = "";
+  document.getElementById("newAddress").value = "";
+}
+
+function closeCustomerForm(){
+  document.getElementById("customerForm").hidden = true;
+}
+
+async function saveCustomer(){
+  const nip = normalizeNip(document.getElementById("newNip").value);
+  const company = document.getElementById("newCompany").value.trim();
+  const address = document.getElementById("newAddress").value.trim();
+
+  if(nip.length !== 10){
+    alert("NIP musi zawierać 10 cyfr");
+    return;
+  }
+
+  if(!company || !address){
+    alert("Uzupełnij nazwę firmy i adres");
+    return;
+  }
+
+  if(customers.some(c=>normalizeNip(c.nip)===nip)){
+    alert("Klient z takim NIP już istnieje");
+    return;
+  }
+
+  const {error} = await db.from("customers").insert({
+    user_id:currentUser.id,
+    nip,
+    company_name:company,
+    company_address:address
+  });
+
+  if(error){
+    alert("Nie udało się zapisać klienta: " + error.message);
+    return;
+  }
+
+  await syncData();
+  closeCustomerForm();
+  alert("Klient został zapisany!");
+}
+
+function findCustomer(){
+  const nip = normalizeNip(document.getElementById("nipLookup").value);
+  const customer = customers.find(c=>normalizeNip(c.nip)===nip);
+
+  if(customer && nip.length===10){
+    document.getElementById("company").value = customer.company || "";
+    document.getElementById("address").value = customer.address || "";
+    document.getElementById("customerMessage").textContent = "Dane klienta uzupełnione automatycznie";
+  }else{
+    document.getElementById("customerMessage").textContent = "";
+  }
+}
+
+function showCustomers(){
+  const target = document.getElementById("customersList");
+  const query = (document.getElementById("customerSearch").value || "").toLowerCase();
+
+  const filtered = customers.filter(c=>
+    String(c.nip || "").toLowerCase().includes(query) ||
+    String(c.company || "").toLowerCase().includes(query) ||
+    String(c.address || "").toLowerCase().includes(query)
+  );
+
+  if(!filtered.length){
+    target.innerHTML = "<p class='muted'>Brak zapisanych klientów</p>";
+    return;
+  }
+
+  target.innerHTML = filtered.map(c=>`
+    <div class="customer">
+      <strong>${escapeHTML(c.company)}</strong>
+      <p>NIP: ${escapeHTML(c.nip)}</p>
+      <p class="muted">${escapeHTML(c.address)}</p>
+      <button class="danger" onclick="deleteCustomer('${c.id}')">Usuń klienta</button>
+    </div>
+  `).join("");
+}
+
+async function deleteCustomer(id){
+  if(!confirm("Czy na pewno usunąć klienta?")) return;
+
+  const {error} = await db
+    .from("customers")
+    .delete()
+    .eq("id",id);
+
+  if(error){
+    alert("Nie udało się usunąć klienta: " + error.message);
+    return;
+  }
+
+  await syncData();
+}
+
+async function saveOrder(){
+  const nip = normalizeNip(document.getElementById("nipLookup").value);
+  const company = document.getElementById("company").value.trim();
+  const address = document.getElementById("address").value.trim();
+  const date = document.getElementById("date").value;
+
+  const products = [...document.querySelectorAll(".product")].map((div,i)=>({
+    number:i+1,
+    name:div.querySelector(".pname").value.trim(),
+    price:Number(div.querySelector(".pprice").value),
+    quantity:Number(div.querySelector(".pqty").value)
+  })).filter(p=>p.name);
+
+  if(!company){
+    alert("Wpisz nazwę firmy");
+    return;
+  }
+
+  if(!date){
+    alert("Wybierz datę zamówienia");
+    return;
+  }
+
+  if(!products.length){
+    alert("Dodaj przynajmniej jeden produkt");
+    return;
+  }
+
+  if(products.some(p=>p.price<0 || p.quantity<=0 || !Number.isFinite(p.price) || !Number.isFinite(p.quantity))){
+    alert("Sprawdź ceny i ilości produktów");
+    return;
+  }
+
+  setStatus("Zapisywanie zamówienia...");
+
+  const orderNumber = String(nextNumber);
+
+  const {data:order,error:orderError} = await db
+    .from("orders")
+    .insert({
+      user_id:currentUser.id,
+      order_number:orderNumber,
+      order_date:date,
+      company_name:company,
+      company_address:address,
+      nip:nip
+    })
+    .select()
+    .single();
+
+  if(orderError){
+    setStatus("Błąd zapisu zamówienia.");
+    alert("Nie udało się zapisać zamówienia: " + orderError.message);
+    return;
+  }
+
+  const itemRows = products.map(p=>({
+    order_id:order.id,
+    product_number:p.number,
+    product_name:p.name,
+    quantity:p.quantity,
+    price:p.price
+  }));
+
+  const {error:itemError} = await db
+    .from("order_items")
+    .insert(itemRows);
+
+  if(itemError){
+    await db.from("orders").delete().eq("id",order.id);
+    setStatus("Błąd zapisu produktów.");
+    alert("Nie udało się zapisać produktów: " + itemError.message);
+    return;
+  }
+
+  await syncData();
+  clearForm();
+  showTab("orders");
+  alert("Zamówienie zapisane!");
+}
+
+function showOrders(){
+  const query = (document.getElementById("search").value || "").toLowerCase();
+  const target = document.getElementById("orders");
+
+  const filtered = orders.filter(o=>
+    (o.company + " " + o.number + " " + (o.nip || "")).toLowerCase().includes(query)
+  );
+
+  if(!filtered.length){
+    target.innerHTML = "<p class='muted'>Brak zamówień</p>";
+    return;
+  }
+
+  target.innerHTML = filtered.map(o=>{
+    const total = o.products.reduce((s,p)=>s+p.price*p.quantity,0);
+
+    return `
+      <div class="order">
+        <h3>Zamówienie #${escapeHTML(o.number)}</h3>
+        <strong>${escapeHTML(o.company)}</strong>
+        <p>NIP: ${escapeHTML(o.nip || "")}</p>
+        <p class="muted">${escapeHTML(o.date || "")} | ${escapeHTML(o.address || "")}</p>
+        <p>${o.products.length} produktów</p>
+        <strong>${money(total)}</strong><br>
+        <button onclick="showDetails('${escapeHTML(o.number)}')">Zobacz szczegóły</button>
+        <button class="danger" onclick="deleteOrder('${o.id}')">Usuń</button>
+      </div>
+    `;
+  }).join("");
+}
+
+function showDetails(number){
+  const o = orders.find(x=>String(x.number)===String(number));
+  if(!o) return;
+
+  const total = o.products.reduce((s,p)=>s+p.price*p.quantity,0);
+
+  document.getElementById("detailContent").innerHTML = `
+    <h3>Zamówienie #${escapeHTML(o.number)}</h3>
+    <p>Firma: ${escapeHTML(o.company)}</p>
+    <p>NIP: ${escapeHTML(o.nip || "")}</p>
+    <p>Adres: ${escapeHTML(o.address || "")}</p>
+    <p>Data: ${escapeHTML(o.date || "")}</p>
+    <table>
+      <tr><th>Nr</th><th>Produkt</th><th>Cena</th><th>Ilość</th><th>Wartość</th></tr>
+      ${o.products.map(p=>`
+        <tr>
+          <td>${p.number}</td>
+          <td>${escapeHTML(p.name)}</td>
+          <td>${money(p.price)}</td>
+          <td>${p.quantity}</td>
+          <td>${money(p.price*p.quantity)}</td>
+        </tr>
+      `).join("")}
+    </table>
+    <div class="total">Razem: ${money(total)}</div>
+  `;
+
+  document.getElementById("details").hidden = false;
+  document.getElementById("details").scrollIntoView({behavior:"smooth"});
+}
+
+function closeDetails(){
+  document.getElementById("details").hidden = true;
+}
+
+async function deleteOrder(id){
+  if(!confirm("Czy na pewno usunąć to zamówienie?")) return;
+
+  const {error:itemError} = await db
+    .from("order_items")
+    .delete()
+    .eq("order_id",id);
+
+  if(itemError){
+    alert("Nie udało się usunąć produktów: " + itemError.message);
+    return;
+  }
+
+  const {error} = await db
+    .from("orders")
+    .delete()
+    .eq("id",id);
+
+  if(error){
+    alert("Nie udało się usunąć zamówienia: " + error.message);
+    return;
+  }
+
+  closeDetails();
+  await syncData();
+}
+
+// Sprawdzenie, czy użytkownik jest już zalogowany
+async function checkSession(){
+  const {data,error} = await db.auth.getSession();
+
+  if(error){
+    document.getElementById("loginMessage").textContent = error.message;
+    return;
+  }
+
+  if(data.session){
+    currentUser = data.session.user;
+    await startApp();
+  }
+}
+
+db.auth.onAuthStateChange((event,session)=>{
+  if(event==="SIGNED_OUT"){
+    currentUser = null;
+    document.getElementById("appContent").hidden = true;
+    document.getElementById("loginSection").hidden = false;
+  }
+});
+
 addProduct();
-showOrders();
-showCustomers();
+checkSession();
 
 if("serviceWorker" in navigator){
-window.addEventListener("load",()=>{
-navigator.serviceWorker.register("./sw.js").catch(console.error);
-});
+  window.addEventListener("load",()=>{
+    navigator.serviceWorker.register("./sw.js").catch(console.error);
+  });
 }
 </script>
 </body>
 </html>
-```
