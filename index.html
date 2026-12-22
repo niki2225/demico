@@ -18,6 +18,7 @@ main{max-width:1100px;margin:25px auto;padding:15px}
 .card{background:white;border-radius:12px;padding:22px;margin-bottom:20px;box-shadow:0 2px 10px #0000000c}
 h2{margin-top:0}
 input{padding:12px;border:1px solid #d5d9df;border-radius:7px;width:100%;margin:5px 0;font-size:15px}
+input[readonly]{background:#f2f4f7;color:#202b3c}
 button{border:0;border-radius:7px;padding:12px 17px;background:#263b57;color:white;cursor:pointer;margin:5px 3px}
 .secondary{background:#e8edf3;color:#202b3c}
 .danger{background:#a83232}
@@ -78,15 +79,16 @@ body{background:white}
 <h2>Nowe zamówienie</h2>
 
 <div class="lookup-wrap">
-<input id="nipLookup" placeholder="Wpisz nazwę firmy lub NIP" oninput="findCustomer()" autocomplete="off">
+<input id="nipLookup" placeholder="Wyszukaj firmę po nazwie" oninput="findCustomer()" autocomplete="off">
 <div id="customerSuggestions" class="suggestions" hidden></div>
 </div>
 
 <input type="hidden" id="matchedNip">
+<input type="hidden" id="matchedCompany">
 
 <div class="grid">
-<input id="company" placeholder="Nazwa firmy">
-<input id="address" placeholder="Adres firmy">
+<input id="company" placeholder="NIP firmy" readonly>
+<input id="address" placeholder="Adres firmy" readonly>
 <input id="date" type="date">
 </div>
 
@@ -136,7 +138,7 @@ body{background:white}
 
 <script>
 const SUPABASE_URL = "https://mcdacwnukgweaakvduyd.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1jZGFjd251a2d3ZWFha3ZkdXlkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjA0NTksImV4cCI6MjExMjkzNjQ1OX0.ihr8xOx0ehyPCkSKb-ZTcxaMbuqW8fyJ3MyEmayIA8k";
+const SUPABASE_ANON_KEY = "WKLEJ_TUTAJ_SWÓJ_OBECNY_KLUCZ_ANON_PUBLIC";
 
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -315,6 +317,7 @@ function addProduct(){
 function clearForm(){
   document.getElementById("nipLookup").value = "";
   document.getElementById("matchedNip").value = "";
+  document.getElementById("matchedCompany").value = "";
   document.getElementById("company").value = "";
   document.getElementById("address").value = "";
   document.getElementById("date").value = new Date().toISOString().slice(0,10);
@@ -325,40 +328,30 @@ function clearForm(){
 }
 
 function findCustomer(){
-  const input = document.getElementById("nipLookup").value.trim();
-  const query = input.toLowerCase();
-  const nipQuery = normalizeNip(input);
+  const input = document.getElementById("nipLookup").value.trim().toLowerCase();
   const suggestions = document.getElementById("customerSuggestions");
   const message = document.getElementById("customerMessage");
 
   document.getElementById("matchedNip").value = "";
+  document.getElementById("matchedCompany").value = "";
+  document.getElementById("company").value = "";
+  document.getElementById("address").value = "";
 
-  if(query.length < 2){
+  if(input.length < 2){
     suggestions.hidden = true;
     suggestions.innerHTML = "";
     message.textContent = "";
     return;
   }
 
-  const matches = customers.filter(c=>{
-    const company = String(c.company || "").toLowerCase();
-    const address = String(c.address || "").toLowerCase();
-    const nip = normalizeNip(c.nip);
-
-    return company.includes(query) ||
-      address.includes(query) ||
-      (nipQuery.length >= 2 && nip.includes(nipQuery));
-  });
+  const matches = customers.filter(c =>
+    String(c.company || "").toLowerCase().includes(input)
+  );
 
   if(matches.length === 0){
     suggestions.innerHTML = "";
     suggestions.hidden = true;
-    message.textContent = "Nie znaleziono takiego klienta w DEMICO.";
-    return;
-  }
-
-  if(matches.length === 1){
-    selectCustomer(matches[0].id);
+    message.textContent = "Nie znaleziono takiej firmy w DEMICO.";
     return;
   }
 
@@ -370,17 +363,19 @@ function findCustomer(){
   `).join("");
 
   suggestions.hidden = false;
-  message.textContent = "Znaleziono " + matches.length + " pasujących firm. Wybierz właściwą.";
+  message.textContent = "Wybierz firmę z listy.";
 }
 
 function selectCustomer(id){
   const customer = customers.find(c=>String(c.id)===String(id));
   if(!customer) return;
 
-  document.getElementById("company").value = customer.company || "";
-  document.getElementById("address").value = customer.address || "";
+  document.getElementById("matchedCompany").value = customer.company || "";
   document.getElementById("matchedNip").value = customer.nip || "";
+  document.getElementById("company").value = customer.nip || "";
+  document.getElementById("address").value = customer.address || "";
   document.getElementById("nipLookup").value = customer.company || "";
+
   document.getElementById("customerSuggestions").hidden = true;
   document.getElementById("customerMessage").textContent =
     "Dane klienta uzupełnione automatycznie.";
@@ -475,7 +470,7 @@ async function deleteCustomer(id){
 
 async function saveOrder(){
   const nip = document.getElementById("matchedNip").value;
-  const company = document.getElementById("company").value.trim();
+  const company = document.getElementById("matchedCompany").value.trim();
   const address = document.getElementById("address").value.trim();
   const date = document.getElementById("date").value;
 
@@ -486,8 +481,8 @@ async function saveOrder(){
     quantity:Number(div.querySelector(".pqty").value)
   })).filter(p=>p.name);
 
-  if(!company){
-    alert("Wpisz nazwę firmy");
+  if(!company || !nip){
+    alert("Wyszukaj i wybierz firmę z listy klientów DEMICO.");
     return;
   }
 
