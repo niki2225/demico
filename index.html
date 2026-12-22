@@ -1,4 +1,4 @@
-
+```html
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -27,6 +27,7 @@ table{width:100%;border-collapse:collapse;margin-top:12px}
 th,td{padding:11px;border-bottom:1px solid #e4e7eb;text-align:left}
 .total{font-size:20px;font-weight:bold;margin-top:18px}
 .order{border:1px solid #e0e4e9;padding:15px;border-radius:9px;margin:12px 0}
+.customer{border:1px solid #e0e4e9;padding:12px;border-radius:8px;margin:10px 0}
 .muted{color:#697586;font-size:14px}
 @media(max-width:600px){
 .grid{grid-template-columns:1fr}
@@ -41,14 +42,18 @@ th,td{padding:7px}
 <header>DEMICO</header>
 
 <main>
+
 <section class="card">
 <h2>Nowe zamówienie</h2>
 
 <div class="grid">
-<input id="company" placeholder="Nazwa firmy">
+<input id="customerLookup" placeholder="Wpisz skrót klienta, np. XYZ" oninput="findCustomer()">
+<input id="company" placeholder="Pełna nazwa firmy">
 <input id="address" placeholder="Adres firmy">
 <input id="date" type="date">
 </div>
+
+<p class="muted" id="customerMessage"></p>
 
 <h3>Produkty</h3>
 <div id="products"></div>
@@ -56,6 +61,23 @@ th,td{padding:7px}
 <button onclick="addProduct()">+ Dodaj produkt</button>
 <button onclick="saveOrder()">Zapisz zamówienie</button>
 <button class="secondary" onclick="clearForm()">Wyczyść formularz</button>
+</section>
+
+<section class="card">
+<h2>Baza klientów</h2>
+
+<p class="muted">Dodaj skrót klienta, pełną nazwę firmy i adres</p>
+
+<div class="grid">
+<input id="newShortcut" placeholder="Skrót, np. XYZ">
+<input id="newCompany" placeholder="Pełna nazwa firmy">
+<input id="newAddress" placeholder="Adres firmy">
+</div>
+
+<button onclick="addCustomer()">+ Dodaj klienta</button>
+
+<h3>Zapisani klienci</h3>
+<div id="customers"></div>
 </section>
 
 <section class="card">
@@ -70,10 +92,12 @@ th,td{padding:7px}
 <button onclick="window.print()">Drukuj / Zapisz PDF</button>
 <button class="secondary" onclick="closeDetails()">Zamknij</button>
 </section>
+
 </main>
 
 <script>
 let orders=JSON.parse(localStorage.getItem("demico_orders")||"[]");
+let customers=JSON.parse(localStorage.getItem("demico_customers")||"[]");
 let nextNumber=Number(localStorage.getItem("demico_next")||1);
 
 document.getElementById("date").value=new Date().toISOString().slice(0,10);
@@ -84,17 +108,83 @@ div.className="product";
 div.innerHTML=`
 <input class="pname" placeholder="Nazwa produktu">
 <input class="pprice" type="number" min="0" step="0.01" placeholder="Cena zł">
-<input class="pqty" type="number" min="1" step="1" value="1" placeholder="Ilość">
+<input class="pqty" type="number" min="1" step="1" placeholder="Ilość">
 `;
 document.getElementById("products").appendChild(div);
 }
 
 function clearForm(){
+document.getElementById("customerLookup").value="";
 document.getElementById("company").value="";
 document.getElementById("address").value="";
 document.getElementById("date").value=new Date().toISOString().slice(0,10);
+document.getElementById("customerMessage").textContent="";
 document.getElementById("products").innerHTML="";
 addProduct();
+}
+
+function addCustomer(){
+const shortcut=document.getElementById("newShortcut").value.trim();
+const company=document.getElementById("newCompany").value.trim();
+const address=document.getElementById("newAddress").value.trim();
+
+if(!shortcut||!company||!address){
+alert("Uzupełnij wszystkie dane klienta");
+return;
+}
+
+if(customers.some(c=>c.shortcut.toLowerCase()===shortcut.toLowerCase())){
+alert("Taki skrót klienta już istnieje");
+return;
+}
+
+customers.push({shortcut,company,address});
+localStorage.setItem("demico_customers",JSON.stringify(customers));
+
+document.getElementById("newShortcut").value="";
+document.getElementById("newCompany").value="";
+document.getElementById("newAddress").value="";
+
+showCustomers();
+alert("Klient został dodany!");
+}
+
+function findCustomer(){
+const value=document.getElementById("customerLookup").value.trim().toLowerCase();
+const customer=customers.find(c=>c.shortcut.toLowerCase()===value);
+
+if(customer){
+document.getElementById("company").value=customer.company;
+document.getElementById("address").value=customer.address;
+document.getElementById("customerMessage").textContent="Dane klienta uzupełnione automatycznie";
+}else{
+document.getElementById("customerMessage").textContent="";
+}
+}
+
+function showCustomers(){
+const target=document.getElementById("customers");
+
+if(!customers.length){
+target.innerHTML="<p class='muted'>Brak zapisanych klientów</p>";
+return;
+}
+
+target.innerHTML=customers.map((c,i)=>`
+<div class="customer">
+<strong>${escapeHTML(c.shortcut)}</strong>
+<p>${escapeHTML(c.company)}</p>
+<p class="muted">${escapeHTML(c.address)}</p>
+<button class="danger" onclick="deleteCustomer(${i})">Usuń klienta</button>
+</div>
+`).join("");
+}
+
+function deleteCustomer(index){
+if(!confirm("Czy na pewno usunąć klienta?"))return;
+customers.splice(index,1);
+localStorage.setItem("demico_customers",JSON.stringify(customers));
+showCustomers();
 }
 
 function saveOrder(){
@@ -111,8 +201,13 @@ quantity:Number(div.querySelector(".pqty").value)
 
 if(!company){alert("Wpisz nazwę firmy");return}
 if(!products.length){alert("Dodaj przynajmniej jeden produkt");return}
-if(products.some(p=>p.price<0||p.quantity<=0||!Number.isFinite(p.price)||!Number.isFinite(p.quantity))){
-alert("Sprawdź ceny i ilości produktów");return
+
+if(products.some(p=>
+p.price<0||p.quantity<=0||
+!Number.isFinite(p.price)||!Number.isFinite(p.quantity)
+)){
+alert("Sprawdź ceny i ilości produktów");
+return;
 }
 
 orders.push({
@@ -135,6 +230,7 @@ return Number(value).toFixed(2)+" zł";
 function showOrders(){
 const query=document.getElementById("search").value.toLowerCase();
 const target=document.getElementById("orders");
+
 const filtered=orders.filter(o=>
 (o.company+" "+o.number).toLowerCase().includes(query)
 );
@@ -164,6 +260,7 @@ const o=orders.find(x=>x.number===number);
 if(!o)return;
 
 const total=o.products.reduce((s,p)=>s+p.price*p.quantity,0);
+
 document.getElementById("detailContent").innerHTML=`
 <h3>Zamówienie #${o.number}</h3>
 <p>Firma: ${escapeHTML(o.company)}</p>
@@ -182,6 +279,7 @@ ${o.products.map(p=>`
 </table>
 <div class="total">Razem: ${money(total)}</div>
 `;
+
 document.getElementById("details").hidden=false;
 document.getElementById("details").scrollIntoView({behavior:"smooth"});
 }
@@ -206,6 +304,7 @@ return String(value).replace(/[&<>"']/g,c=>({
 
 addProduct();
 showOrders();
+showCustomers();
 
 if("serviceWorker" in navigator){
 window.addEventListener("load",()=>{
@@ -215,3 +314,4 @@ navigator.serviceWorker.register("./sw.js").catch(console.error);
 </script>
 </body>
 </html>
+```
