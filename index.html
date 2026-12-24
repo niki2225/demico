@@ -249,7 +249,7 @@ async function syncData(){
   try{
     const customerResult = await db.from("customers")
       .select("*")
-      .order("created_at",{ascending:true});
+      .order("created_at",{ascending:false});
 
     if(customerResult.error) throw customerResult.error;
 
