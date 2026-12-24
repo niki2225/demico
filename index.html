@@ -107,20 +107,6 @@ body{background:white}
 
 <section class="card" id="customersSection" hidden>
 <h2>Klienci</h2>
-<button onclick="openCustomerForm()">+ Dodaj klienta</button>
-
-<div id="customerForm" hidden>
-<h3>Nowy klient</h3>
-<input id="newNip" placeholder="NIP" inputmode="numeric" maxlength="13">
-<input id="newCompany" placeholder="Pełna nazwa firmy">
-<input id="newAddress" placeholder="Adres firmy">
-<button onclick="saveCustomer()">Zapisz klienta</button>
-<button class="secondary" onclick="closeCustomerForm()">Anuluj</button>
-</div>
-
-<h3>Zapisani klienci</h3>
-<input id="customerSearch" placeholder="Szukaj po NIP lub nazwie firmy..." oninput="showCustomers()">
-<div id="customersList"></div>
 
 <section class="card" id="customerCard" hidden>
   <button class="secondary" onclick="closeCustomerCard()">← Wróć do klientów</button>
@@ -143,6 +129,22 @@ body{background:white}
   </div>
   <div id="customerHistoryList"></div>
 </section>
+
+<button onclick="openCustomerForm()">+ Dodaj klienta</button>
+
+<div id="customerForm" hidden>
+<h3>Nowy klient</h3>
+<input id="newNip" placeholder="NIP" inputmode="numeric" maxlength="13">
+<input id="newCompany" placeholder="Pełna nazwa firmy">
+<input id="newAddress" placeholder="Adres firmy">
+<button onclick="saveCustomer()">Zapisz klienta</button>
+<button class="secondary" onclick="closeCustomerForm()">Anuluj</button>
+</div>
+
+<h3>Zapisani klienci</h3>
+<input id="customerSearch" placeholder="Szukaj po NIP lub nazwie firmy..." oninput="showCustomers()">
+<div id="customersList"></div>
+
 </section>
 
 <section class="card" id="ordersSection" hidden>
