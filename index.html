@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -24,7 +23,11 @@ button{border:0;border-radius:7px;padding:12px 17px;background:#263b57;color:whi
 .danger{background:#a83232}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .product{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:8px;margin-bottom:8px;align-items:center}
-.order,.customer{border:1px solid #e0e4e9;padding:15px;border-radius:9px;margin:12px 0}
+.order,.customer{border:1px solid #e0e4e9;padding:15px;border-radius:9px;margin:12px 0;cursor:pointer}
+.customer:hover{border-color:#385779;background:#fafcff}
+.history-row{border:1px solid #e0e4e9;border-radius:8px;padding:12px;margin:9px 0}
+.history-actions{display:flex;gap:6px;flex-wrap:wrap}
+.history-form{background:#f7f9fc;padding:15px;border-radius:9px;margin:15px 0}
 table{width:100%;border-collapse:collapse;margin-top:12px}
 th,td{padding:11px;border-bottom:1px solid #e4e7eb;text-align:left}
 .total{font-size:20px;font-weight:bold;margin-top:18px}
@@ -118,6 +121,28 @@ body{background:white}
 <h3>Zapisani klienci</h3>
 <input id="customerSearch" placeholder="Szukaj po NIP lub nazwie firmy..." oninput="showCustomers()">
 <div id="customersList"></div>
+
+<section class="card" id="customerCard" hidden>
+  <button class="secondary" onclick="closeCustomerCard()">← Wróć do klientów</button>
+  <h2 id="customerCardTitle">Karta klienta</h2>
+  <p id="customerCardInfo" class="muted"></p>
+  <div class="total" id="customerCardTotal">Łączna wartość zakupów: 0,00 zł</div>
+  <h3>Historia zakupów</h3>
+  <p class="muted">Historia zawiera ręcznie dodane zakupy sprzed DEMICO oraz produkty z zamówień zapisanych w DEMICO.</p>
+  <button onclick="openHistoryForm()">+ Dodaj zakup sprzed DEMICO</button>
+  <div id="historyForm" class="history-form" hidden>
+    <h3 id="historyFormTitle">Dodaj zakup</h3>
+    <input id="historyDate" type="date">
+    <input id="historyProduct" placeholder="Nazwa produktu">
+    <div class="grid">
+      <input id="historyPrice" type="number" min="0" step="0.01" placeholder="Cena za sztukę zł">
+      <input id="historyQuantity" type="number" min="0.01" step="0.01" placeholder="Ilość">
+    </div>
+    <button onclick="saveHistoryEntry()">Zapisz zakup</button>
+    <button class="secondary" onclick="closeHistoryForm()">Anuluj</button>
+  </div>
+  <div id="customerHistoryList"></div>
+</section>
 </section>
 
 <section class="card" id="ordersSection" hidden>
@@ -139,13 +164,14 @@ body{background:white}
 
 <script>
 const SUPABASE_URL = "https://mcdacwnukgweaakvduyd.supabase.co";
-
-/* Wklej tutaj swój dotychczasowy klucz anon/public z poprzedniego pliku */
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1jZGFjd251a2d3ZWFha3ZkdXlkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjA0NTksImV4cCI6MjExMjkzNjQ1OX0.ihr8xOx0ehyPCkSKb-ZTcxaMbuqW8fyJ3MyEmayIA8k";
+const SUPABASE_ANON_KEY = "WKLEJ_TUTAJ_SWÓJ_DOTYCHCZASOWY_KLUCZ";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let orders = [];
 let customers = [];
+let customerHistory = [];
+let selectedCustomer = null;
+let editingHistoryId = null;
 let currentUser = null;
 let nextNumber = 1;
 
@@ -232,10 +258,16 @@ async function syncData(){
       address:c.company_address
     }));
 
-    /* Zamówienia pobierane od najnowszych do najstarszych */
+    const historyResult = await db.from("customer_history")
+      .select("*")
+      .order("purchase_date",{ascending:false});
+
+    if(historyResult.error) throw historyResult.error;
+    customerHistory = historyResult.data || [];
+
     const orderResult = await db.from("orders")
       .select("*")
-      .order("created_at",{ascending:false});
+      .order("created_at",{ascending:true});
 
     if(orderResult.error) throw orderResult.error;
 
@@ -280,6 +312,12 @@ async function syncData(){
 
     showCustomers();
     showOrders();
+
+    if(selectedCustomer){
+      selectedCustomer = customers.find(c=>String(c.id)===String(selectedCustomer.id)) || selectedCustomer;
+      renderCustomerHistory();
+    }
+
     return true;
 
   }catch(error){
@@ -478,19 +516,195 @@ function showCustomers(){
   }
 
   target.innerHTML = filtered.map(c=>`
-    <div class="customer">
+    <div class="customer" onclick="openCustomerCard('${escapeHTML(c.id)}')">
       <strong>${escapeHTML(c.company)}</strong>
       <p>NIP: ${escapeHTML(c.nip)}</p>
       <p class="muted">${escapeHTML(c.address)}</p>
-      <button class="danger" onclick="deleteCustomer('${escapeHTML(c.id)}')">Usuń klienta</button>
+      <button class="secondary" onclick="event.stopPropagation();openCustomerCard('${escapeHTML(c.id)}')">Otwórz kartę klienta</button>
+      <button class="danger" onclick="event.stopPropagation();deleteCustomer('${escapeHTML(c.id)}')">Usuń klienta</button>
     </div>
   `).join("");
+}
+
+function openCustomerCard(id){
+  const customer = customers.find(c=>String(c.id)===String(id));
+  if(!customer) return;
+
+  selectedCustomer = customer;
+  editingHistoryId = null;
+
+  document.getElementById("customerCard").hidden = false;
+  document.getElementById("customerCardTitle").textContent = customer.company || "Karta klienta";
+  document.getElementById("customerCardInfo").textContent = "NIP: " + (customer.nip || "") + " | " + (customer.address || "");
+
+  closeHistoryForm();
+  renderCustomerHistory();
+
+  document.getElementById("customerCard").scrollIntoView({behavior:"smooth"});
+}
+
+function closeCustomerCard(){
+  document.getElementById("customerCard").hidden = true;
+  selectedCustomer = null;
+  editingHistoryId = null;
+}
+
+function renderCustomerHistory(){
+  if(!selectedCustomer) return;
+
+  const nip = normalizeNip(selectedCustomer.nip);
+
+  const oldEntries = customerHistory
+    .filter(h=>normalizeNip(h.customer_nip)===nip)
+    .map(h=>({
+      id:h.id,
+      date:h.purchase_date,
+      name:h.product_name,
+      quantity:Number(h.quantity),
+      price:Number(h.price),
+      source:"old"
+    }));
+
+  const orderEntries = orders
+    .filter(o=>normalizeNip(o.nip)===nip)
+    .flatMap(o=>o.products.map((p,i)=>({
+      id:String(o.id)+"-"+i,
+      orderNumber:o.number,
+      date:o.date,
+      name:p.name,
+      quantity:Number(p.quantity),
+      price:Number(p.price),
+      source:"order"
+    })));
+
+  const entries = [...oldEntries,...orderEntries]
+    .sort((a,b)=>String(b.date||"").localeCompare(String(a.date||"")));
+
+  const total = entries.reduce((sum,e)=>sum+(e.price*e.quantity),0);
+
+  document.getElementById("customerCardTotal").textContent =
+    "Łączna wartość zakupów: " + money(total);
+
+  const target = document.getElementById("customerHistoryList");
+
+  if(!entries.length){
+    target.innerHTML = "<p class='muted'>Brak historii zakupów. Możesz dodać wcześniejsze zakupy przyciskiem powyżej.</p>";
+    return;
+  }
+
+  target.innerHTML = entries.map(e=>`
+    <div class="history-row">
+      <strong>${escapeHTML(e.name)}</strong>
+      <p class="muted">${escapeHTML(e.date || "Brak daty")} · ${e.source==="old" ? "Historia sprzed DEMICO" : "Zamówienie #"+escapeHTML(e.orderNumber)}</p>
+      <p>Ilość: ${escapeHTML(e.quantity)} · Cena: ${money(e.price)} · Razem: <strong>${money(e.price*e.quantity)}</strong></p>
+      ${e.source==="old" ? `<div class="history-actions"><button class="secondary" onclick="editHistoryEntry('${escapeHTML(e.id)}')">Edytuj</button><button class="danger" onclick="deleteHistoryEntry('${escapeHTML(e.id)}')">Usuń</button></div>` : ""}
+    </div>
+  `).join("");
+}
+
+function openHistoryForm(){
+  if(!selectedCustomer) return;
+
+  editingHistoryId = null;
+  document.getElementById("historyFormTitle").textContent = "Dodaj zakup sprzed DEMICO";
+  document.getElementById("historyDate").value = new Date().toISOString().slice(0,10);
+  document.getElementById("historyProduct").value = "";
+  document.getElementById("historyPrice").value = "";
+  document.getElementById("historyQuantity").value = "1";
+  document.getElementById("historyForm").hidden = false;
+}
+
+function closeHistoryForm(){
+  document.getElementById("historyForm").hidden = true;
+  editingHistoryId = null;
+}
+
+function editHistoryEntry(id){
+  const entry = customerHistory.find(h=>String(h.id)===String(id));
+  if(!entry) return;
+
+  editingHistoryId = entry.id;
+  document.getElementById("historyFormTitle").textContent = "Edytuj zakup";
+  document.getElementById("historyDate").value = entry.purchase_date || "";
+  document.getElementById("historyProduct").value = entry.product_name || "";
+  document.getElementById("historyPrice").value = entry.price;
+  document.getElementById("historyQuantity").value = entry.quantity;
+  document.getElementById("historyForm").hidden = false;
+  document.getElementById("historyForm").scrollIntoView({behavior:"smooth"});
+}
+
+async function saveHistoryEntry(){
+  if(!selectedCustomer || !currentUser) return;
+
+  const purchaseDate = document.getElementById("historyDate").value;
+  const productName = document.getElementById("historyProduct").value.trim();
+  const price = Number(document.getElementById("historyPrice").value);
+  const quantity = Number(document.getElementById("historyQuantity").value);
+
+  if(!purchaseDate || !productName || !Number.isFinite(price) || price<0 || !Number.isFinite(quantity) || quantity<=0){
+    alert("Uzupełnij datę, nazwę produktu, prawidłową cenę i ilość.");
+    return;
+  }
+
+  const values = {
+    user_id:currentUser.id,
+    customer_nip:normalizeNip(selectedCustomer.nip),
+    purchase_date:purchaseDate,
+    product_name:productName,
+    quantity,
+    price
+  };
+
+  let result;
+
+  if(editingHistoryId){
+    result = await db.from("customer_history")
+      .update(values)
+      .eq("id",editingHistoryId);
+  }else{
+    result = await db.from("customer_history").insert(values);
+  }
+
+  if(result.error){
+    alert("Nie udało się zapisać historii: " + result.error.message);
+    return;
+  }
+
+  const customerId = selectedCustomer.id;
+  const wasEditing = Boolean(editingHistoryId);
+
+  await syncData();
+
+  selectedCustomer = customers.find(c=>String(c.id)===String(customerId)) || selectedCustomer;
+
+  closeHistoryForm();
+  renderCustomerHistory();
+
+  alert(wasEditing ? "Zakup został zaktualizowany." : "Zakup został dodany do historii.");
+}
+
+async function deleteHistoryEntry(id){
+  if(!confirm("Usunąć ten wpis ze starej historii zakupów?")) return;
+
+  const {error} = await db.from("customer_history")
+    .delete()
+    .eq("id",id);
+
+  if(error){
+    alert("Nie udało się usunąć wpisu: " + error.message);
+    return;
+  }
+
+  await syncData();
+  renderCustomerHistory();
 }
 
 async function deleteCustomer(id){
   if(!confirm("Czy na pewno usunąć klienta?")) return;
 
-  const {error} = await db.from("customers").delete().eq("id",id);
+  const {error} = await db.from("customers")
+    .delete()
+    .eq("id",id);
 
   if(error){
     alert("Nie udało się usunąć klienta: " + error.message);
@@ -500,6 +714,7 @@ async function deleteCustomer(id){
   await syncData();
 }
 
+/* Zapisywanie nowego zamówienia i aktualizowanie istniejącego. */
 async function saveOrder(){
   const editingId = document.getElementById("editingOrderId").value;
   const nip = document.getElementById("matchedNip").value;
@@ -618,6 +833,7 @@ async function saveOrder(){
   }
 }
 
+/* Rozpoczęcie edycji wybranego zamówienia. */
 function startEditOrder(id){
   const o = orders.find(x=>String(x.id)===String(id));
   if(!o) return;
@@ -647,6 +863,7 @@ function startEditOrder(id){
   if(!o.products.length) addProduct();
 
   showTab("new");
+
   document.getElementById("newSection").scrollIntoView({
     behavior:"smooth"
   });
@@ -723,14 +940,17 @@ async function deleteOrder(id){
   if(!confirm("Czy na pewno usunąć to zamówienie?")) return;
 
   const {error:itemError} = await db.from("order_items")
-    .delete().eq("order_id",id);
+    .delete()
+    .eq("order_id",id);
 
   if(itemError){
     alert("Nie udało się usunąć produktów: " + itemError.message);
     return;
   }
 
-  const {error} = await db.from("orders").delete().eq("id",id);
+  const {error} = await db.from("orders")
+    .delete()
+    .eq("id",id);
 
   if(error){
     alert("Nie udało się usunąć zamówienia: " + error.message);
