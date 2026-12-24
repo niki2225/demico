@@ -875,8 +875,11 @@ function showOrders(){
   const query = (document.getElementById("search").value || "").toLowerCase();
   const target = document.getElementById("orders");
 
-  const filtered = orders.filter(o=>
+  const filtered = orders
+  .filter(o=>
     (o.company + " " + o.number + " " + (o.nip || "")).toLowerCase().includes(query)
+  )
+  .sort((a,b) => new Date(b.date) - new Date(a.date));
   );
 
   if(!filtered.length){
