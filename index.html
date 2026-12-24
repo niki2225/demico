@@ -599,9 +599,36 @@ function renderCustomerHistory(){
       <strong>${escapeHTML(e.name)}</strong>
       <p class="muted">${escapeHTML(e.date || "Brak daty")} · ${e.source==="old" ? "Historia sprzed DEMICO" : "Zamówienie #"+escapeHTML(e.orderNumber)}</p>
       <p>Ilość: ${escapeHTML(e.quantity)} · Cena: ${money(e.price)} · Razem: <strong>${money(e.price*e.quantity)}</strong></p>
-      ${e.source==="old" ? `<div class="history-actions"><button class="secondary" onclick="editHistoryEntry('${escapeHTML(e.id)}')">Edytuj</button><button class="danger" onclick="deleteHistoryEntry('${escapeHTML(e.id)}')">Usuń</button></div>` : ""}
+      <div class="history-actions">
+        <button onclick="reorderHistoryProduct('${encodeURIComponent(String(e.name || ""))}', ${Number(e.price) || 0})">Zamów ponownie</button>
+        ${e.source==="old" ? `<button class="secondary" onclick="editHistoryEntry('${escapeHTML(e.id)}')">Edytuj</button><button class="danger" onclick="deleteHistoryEntry('${escapeHTML(e.id)}')">Usuń</button>` : ""}
+      </div>
     </div>
   `).join("");
+}
+
+function reorderHistoryProduct(encodedName, price){
+  if(!selectedCustomer) return;
+
+  const customerId = selectedCustomer.id;
+  const customer = customers.find(c=>String(c.id)===String(customerId));
+  if(!customer){
+    alert("Nie znaleziono klienta.");
+    return;
+  }
+
+  clearForm();
+  selectCustomer(customerId);
+
+  document.getElementById("products").innerHTML = "";
+  addProduct({
+    name:decodeURIComponent(encodedName),
+    price:Number(price) || 0,
+    quantity:1
+  });
+
+  showTab("new");
+  document.getElementById("newSection").scrollIntoView({behavior:"smooth"});
 }
 
 function openHistoryForm(){
@@ -880,7 +907,6 @@ function showOrders(){
     (o.company + " " + o.number + " " + (o.nip || "")).toLowerCase().includes(query)
   )
   .sort((a,b) => new Date(b.date) - new Date(a.date));
-  );
 
   if(!filtered.length){
     target.innerHTML = "<p class='muted'>Brak zamówień</p>";
