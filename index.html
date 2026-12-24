@@ -617,10 +617,21 @@ function reorderHistoryProduct(encodedName, price){
     return;
   }
 
-  clearForm();
-  selectCustomer(customerId);
+  const customerNip = normalizeNip(customer.nip);
+  const currentNip = normalizeNip(document.getElementById("matchedNip").value);
+  const editingOrder = document.getElementById("editingOrderId").value;
+  const productsContainer = document.getElementById("products");
 
-  document.getElementById("products").innerHTML = "";
+  // Jeśli jest już otwarte nowe zamówienie dla tego samego klienta,
+  // dokładamy kolejny produkt do istniejącego formularza.
+  const canAppend = !editingOrder && currentNip && currentNip === customerNip;
+
+  if(!canAppend){
+    clearForm();
+    selectCustomer(customerId);
+    productsContainer.innerHTML = "";
+  }
+
   addProduct({
     name:decodeURIComponent(encodedName),
     price:Number(price) || 0,
