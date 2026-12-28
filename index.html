@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -53,10 +54,6 @@ th,td{padding:7px}
 @media print {
 @page {
   size: A4;
-  margin: 12mm;
-}
-
-@page :first {
   margin: 12mm;
 }
 
@@ -241,17 +238,22 @@ th,td{padding:7px}
 <section class="card" id="details" hidden>
 <h2>Szczegóły zamówienia</h2>
 <div id="detailContent"></div>
-<button onclick="window.print()">Drukuj / Zapisz PDF</button>
+<button onclick="shareOrderPDF()">Generuj PDF / Wyślij</button>
 <button class="secondary" onclick="closeDetails()">Zamknij</button>
 </section>
 </main>
 </div>
 
+<!-- Biblioteka do tworzenia PDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/pdfmake.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js"></script>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <script>
 const SUPABASE_URL = "https://mcdacwnukgweaakvduyd.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1jZGFjd251a2d3ZWFha3ZkdXlkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTczNjA0NTksImV4cCI6MjExMjkzNjQ1OX0.ihr8xOx0ehyPCkSKb-ZTcxaMbuqW8fyJ3MyEmayIA8k";
+const SUPABASE_ANON_KEY = "TU_WSTAW_SWÓJ_DOTYCHCZASOWY_KLUCZ_ANON";
+
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 let orders = [];
@@ -261,6 +263,7 @@ let selectedCustomer = null;
 let editingHistoryId = null;
 let currentUser = null;
 let nextNumber = 1;
+let currentDetailsOrderId = null;
 
 document.getElementById("date").value = new Date().toISOString().slice(0,10);
 
@@ -1031,6 +1034,8 @@ function showDetails(number){
   const o = orders.find(x=>String(x.number)===String(number));
   if(!o) return;
 
+  currentDetailsOrderId = o.id;
+
   const total = o.products.reduce((s,p)=>s+p.price*p.quantity,0);
 
   document.getElementById("detailContent").innerHTML = `
@@ -1058,8 +1063,132 @@ function showDetails(number){
   document.getElementById("details").scrollIntoView({behavior:"smooth"});
 }
 
+/* Generowanie czystego PDF i udostępnianie go z iPada. */
+async function shareOrderPDF(){
+  const order = orders.find(o=>String(o.id)===String(currentDetailsOrderId));
+
+  if(!order){
+    alert("Nie znaleziono otwartego zamówienia.");
+    return;
+  }
+
+  if(!window.pdfMake){
+    alert("Nie udało się załadować biblioteki PDF. Sprawdź połączenie z internetem i odśwież DEMICO.");
+    return;
+  }
+
+  const total = order.products.reduce(
+    (sum,p)=>sum+(Number(p.price)*Number(p.quantity)),0
+  );
+
+  const rows = [
+    [
+      {text:"Nr",bold:true},
+      {text:"Produkt",bold:true},
+      {text:"Cena",bold:true},
+      {text:"Ilość",bold:true},
+      {text:"Wartość",bold:true}
+    ],
+    ...order.products.map((p,i)=>[
+      String(i+1),
+      String(p.name || ""),
+      money(p.price),
+      String(p.quantity),
+      money(Number(p.price)*Number(p.quantity))
+    ])
+  ];
+
+  const documentDefinition = {
+    pageSize:"A4",
+    pageMargins:[40,45,40,45],
+    content:[
+      {
+        text:"DEMICO",
+        fontSize:22,
+        bold:true,
+        margin:[0,0,0,20]
+      },
+      {
+        text:"Zamówienie #"+order.number,
+        fontSize:17,
+        bold:true,
+        margin:[0,0,0,15]
+      },
+      {text:"Firma: "+(order.company || ""),margin:[0,0,0,5]},
+      {text:"NIP: "+(order.nip || ""),margin:[0,0,0,5]},
+      {text:"Adres: "+(order.address || ""),margin:[0,0,0,5]},
+      {text:"Data zamówienia: "+(order.date || ""),margin:[0,0,0,15]},
+      {
+        table:{
+          headerRows:1,
+          widths:[25,"*",65,45,75],
+          body:rows
+        },
+        layout:"lightHorizontalLines"
+      },
+      {
+        text:"Razem: "+money(total),
+        bold:true,
+        fontSize:16,
+        alignment:"right",
+        margin:[0,20,0,0]
+      }
+    ],
+    defaultStyle:{
+      font:"Roboto",
+      fontSize:10
+    }
+  };
+
+  try{
+    const blob = await new Promise((resolve,reject)=>{
+      try{
+        pdfMake.createPdf(documentDefinition).getBlob(resolve);
+      }catch(error){
+        reject(error);
+      }
+    });
+
+    const file = new File(
+      [blob],
+      "DEMICO-zamowienie-"+order.number+".pdf",
+      {type:"application/pdf"}
+    );
+
+    if(
+      navigator.share &&
+      navigator.canShare &&
+      navigator.canShare({files:[file]})
+    ){
+      await navigator.share({
+        files:[file],
+        title:"Zamówienie DEMICO"
+      });
+    }else{
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+
+      alert("PDF został przygotowany. Możesz go teraz udostępnić z plików.");
+    }
+
+  }catch(error){
+    if(error.name!=="AbortError"){
+      console.error(error);
+      alert("Nie udało się przygotować PDF: "+error.message);
+    }
+  }
+}
+
 function closeDetails(){
   document.getElementById("details").hidden = true;
+  currentDetailsOrderId = null;
 }
 
 async function deleteOrder(id){
