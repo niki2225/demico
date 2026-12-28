@@ -51,10 +51,14 @@ th,td{padding:7px}
 
 /* DRUKOWANIE WYŁĄCZNIE OTWARTEGO ZAMÓWIENIA */
 @media print {
-  @page {
-    size: A4;
-    margin: 12mm;
-  }
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
+@page :first {
+  margin: 12mm;
+}
 
   html, body {
     width: 100% !important;
